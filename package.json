@@ -1,0 +1,14 @@
+{
+  "name": "taskplanet-social-app",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Mini Social Post Application inspired by TaskPlanet Social Page (MERN + Basic CSS + pnpm)",
+  "packageManager": "pnpm@9.15.0",
+  "scripts": {
+    "install:all": "pnpm --dir backend install && pnpm --dir frontend install",
+    "dev:backend": "pnpm --dir backend dev",
+    "dev:frontend": "pnpm --dir frontend dev",
+    "seed": "pnpm --dir backend seed",
+    "build:frontend": "pnpm --dir frontend build"
+  }
+}
