@@ -1,3 +1,4 @@
+import mongoose from 'mongoose';
 import Post from '../models/Post.js';
 import { bufferToDataUri } from '../middleware/upload.js';
 import { escapeRegex, isValidImageSource, parsePagination } from '../utils/validators.js';
@@ -343,13 +344,16 @@ export async function deletePost(req, res, next) {
 
 /**
  * PATCH /api/posts/:id/comment/:commentId
- * Allows the comment author to edit their own comment.
+ * Allows the comment author to edit their own comment atomically.
  */
 export async function editComment(req, res, next) {
   try {
     const { id, commentId } = req.params;
     const text = (req.body.text || '').trim();
 
+    if (!mongoose.Types.ObjectId.isValid(id) || !mongoose.Types.ObjectId.isValid(commentId)) {
+      return res.status(400).json({ message: 'Invalid post or comment ID.' });
+    }
     if (!text) {
       return res.status(400).json({ message: 'Comment cannot be empty.' });
     }
@@ -357,34 +361,32 @@ export async function editComment(req, res, next) {
       return res.status(400).json({ message: 'Comment cannot exceed 500 characters.' });
     }
 
-    const post = await Post.findById(id);
+    const post = await Post.findOne({ _id: id, 'comments._id': commentId }).select('comments');
     if (!post) {
-      return res.status(404).json({ message: 'Post not found.' });
+      return res.status(404).json({ message: 'Post or comment not found.' });
     }
 
-    const comment = post.comments.id(commentId);
-    if (!comment) {
-      return res.status(404).json({ message: 'Comment not found.' });
-    }
-
-    if (comment.userId.toString() !== req.user._id.toString()) {
+    const existing = post.comments.id(commentId);
+    if (existing.userId.toString() !== req.user._id.toString()) {
       return res.status(403).json({ message: 'You can only edit your own comments.' });
     }
 
-    comment.text = text;
-    comment.editedAt = new Date();
-    await post.save();
+    const editedAt = new Date();
+    await Post.updateOne(
+      { _id: id, 'comments._id': commentId },
+      { $set: { 'comments.$.text': text, 'comments.$.editedAt': editedAt } }
+    );
 
     res.json({
       comment: {
-        id: comment._id.toString(),
-        userId: comment.userId.toString(),
-        username: comment.username,
-        authorName: comment.authorName,
-        authorAvatar: comment.authorAvatar,
-        text: comment.text,
-        createdAt: comment.createdAt,
-        editedAt: comment.editedAt,
+        id: existing._id.toString(),
+        userId: existing.userId.toString(),
+        username: existing.username,
+        authorName: existing.authorName,
+        authorAvatar: existing.authorAvatar,
+        text,
+        createdAt: existing.createdAt,
+        editedAt,
       },
     });
   } catch (err) {
@@ -394,36 +396,42 @@ export async function editComment(req, res, next) {
 
 /**
  * DELETE /api/posts/:id/comment/:commentId
- * Allows the comment author (or post author) to delete a comment.
+ * Allows the comment author (or post author) to delete a comment atomically.
  */
 export async function deleteComment(req, res, next) {
   try {
     const { id, commentId } = req.params;
-    const post = await Post.findById(id);
+
+    if (!mongoose.Types.ObjectId.isValid(id) || !mongoose.Types.ObjectId.isValid(commentId)) {
+      return res.status(400).json({ message: 'Invalid post or comment ID.' });
+    }
+
+    const post = await Post.findOne({ _id: id, 'comments._id': commentId }).select('author comments');
     if (!post) {
-      return res.status(404).json({ message: 'Post not found.' });
+      return res.status(404).json({ message: 'Post or comment not found.' });
     }
 
-    const comment = post.comments.id(commentId);
-    if (!comment) {
-      return res.status(404).json({ message: 'Comment not found.' });
-    }
-
+    const existing = post.comments.id(commentId);
     const currentUserId = req.user._id.toString();
-    const isCommentOwner = comment.userId.toString() === currentUserId;
+    const isCommentOwner = existing.userId.toString() === currentUserId;
     const isPostOwner = post.author.toString() === currentUserId;
 
     if (!isCommentOwner && !isPostOwner) {
       return res.status(403).json({ message: 'You can only delete your own comments.' });
     }
 
-    comment.deleteOne();
-    post.commentsCount = post.comments.length;
-    await post.save();
+    const updated = await Post.findByIdAndUpdate(
+      id,
+      { $pull: { comments: { _id: commentId } } },
+      { new: true, select: 'comments' }
+    );
+
+    const commentsCount = updated ? updated.comments.length : 0;
+    await Post.updateOne({ _id: id }, { $set: { commentsCount } });
 
     res.json({
       commentId,
-      commentsCount: post.commentsCount,
+      commentsCount,
     });
   } catch (err) {
     next(err);

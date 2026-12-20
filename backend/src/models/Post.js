@@ -150,13 +150,12 @@ postSchema.index({ sharesCount: -1, createdAt: -1 });
 postSchema.index({ author: 1, createdAt: -1 });
 
 // Validate that at least text OR image is provided (both are not mandatory)
-postSchema.pre('validate', function ensureTextOrImage(next) {
+postSchema.pre('validate', async function ensureTextOrImage() {
   const hasText = Boolean(this.text && this.text.trim().length > 0);
   const hasImage = Boolean(this.image && this.image.trim().length > 0);
   if (!hasText && !hasImage) {
     this.invalidate('text', 'A post must contain either text, an image, or both.');
   }
-  next();
 });
 
 const Post = mongoose.model('Post', postSchema);

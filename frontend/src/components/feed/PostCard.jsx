@@ -202,22 +202,9 @@ const PostCard = memo(function PostCard({
     [post, onUpdatePost, onToast]
   );
 
-  const handleShare = useCallback(async () => {
-    if (navigator.share) {
-      try {
-        await navigator.share({
-          title: `${post.authorName} on TaskPlanet Social`,
-          text: post.text || `Check out this post by ${post.authorName}`,
-          url: shareUrl,
-        });
-        await recordShare('Post shared!');
-        return;
-      } catch (err) {
-        if (err.name === 'AbortError') return;
-      }
-    }
+  const handleShare = useCallback(() => {
     setShareModalOpen(true);
-  }, [post.authorName, post.text, shareUrl, recordShare]);
+  }, []);
 
   const handleFollow = useCallback(async () => {
     if (!isAuthenticated) {

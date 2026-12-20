@@ -1,8 +1,10 @@
 import { useEffect } from 'react';
+import { createPortal } from 'react-dom';
 import { X } from 'lucide-react';
 
 /**
- * Accessible reusable modal with Escape-key dismissal and scroll locking.
+ * Accessible reusable modal rendered into document.body via React Portal
+ * with Escape-key dismissal and scroll locking.
  */
 export default function Modal({ isOpen = true, onClose, title, children }) {
   useEffect(() => {
@@ -23,7 +25,7 @@ export default function Modal({ isOpen = true, onClose, title, children }) {
 
   if (!isOpen) return null;
 
-  return (
+  return createPortal(
     <div
       className="modal-backdrop"
       role="dialog"
@@ -37,6 +39,7 @@ export default function Modal({ isOpen = true, onClose, title, children }) {
         </button>
         {children}
       </div>
-    </div>
+    </div>,
+    document.body
   );
 }

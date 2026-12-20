@@ -71,9 +71,9 @@ const CommentsDrawer = memo(function CommentsDrawer({
         <div className="comment-list">
           {comments.map((c) => {
             const isTemp = String(c.id).startsWith('temp-');
-            const isOwner = Boolean(currentUserId && c.userId === currentUserId);
+            const isOwner = Boolean(currentUserId && String(c.userId) === String(currentUserId));
             const canDelete = Boolean(
-              currentUserId && (isOwner || postAuthorId === currentUserId) && !isTemp
+              currentUserId && (isOwner || String(postAuthorId) === String(currentUserId)) && !isTemp
             );
             const isEditing = editingId === c.id;
 

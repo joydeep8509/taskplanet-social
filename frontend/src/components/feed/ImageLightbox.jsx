@@ -1,4 +1,5 @@
 import { useEffect } from 'react';
+import { createPortal } from 'react-dom';
 
 export default function ImageLightbox({ src, alt, onClose }) {
   useEffect(() => {
@@ -9,9 +10,10 @@ export default function ImageLightbox({ src, alt, onClose }) {
     return () => document.removeEventListener('keydown', handleKeyDown);
   }, [onClose]);
 
-  return (
+  return createPortal(
     <div className="lightbox-overlay" role="dialog" aria-modal="true" onClick={onClose}>
       <img src={src} alt={alt || 'Full size preview'} className="lightbox-img" />
-    </div>
+    </div>,
+    document.body
   );
 }

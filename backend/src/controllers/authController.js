@@ -1,3 +1,4 @@
+import mongoose from 'mongoose';
 import User from '../models/User.js';
 import { signToken } from '../middleware/auth.js';
 
@@ -153,31 +154,42 @@ export async function getSuggestedUsers(req, res, next) {
 export async function toggleFollow(req, res, next) {
   try {
     const { userId } = req.params;
+
+    if (!mongoose.Types.ObjectId.isValid(userId)) {
+      return res.status(400).json({ message: 'Invalid user ID.' });
+    }
     if (req.user._id.toString() === userId) {
       return res.status(400).json({ message: 'You cannot follow yourself.' });
     }
 
-    const targetUser = await User.findById(userId);
+    const targetUser = await User.findById(userId).select('_id followersCount');
     if (!targetUser) {
       return res.status(404).json({ message: 'User not found.' });
     }
 
     const alreadyFollowing = req.user.following.some((id) => id.toString() === userId);
 
-    if (alreadyFollowing) {
-      req.user.following = req.user.following.filter((id) => id.toString() !== userId);
-      targetUser.followersCount = Math.max(0, targetUser.followersCount - 1);
-    } else {
-      req.user.following.push(targetUser._id);
-      targetUser.followersCount += 1;
-    }
+    const [updatedMe, updatedTarget] = await Promise.all([
+      User.findByIdAndUpdate(
+        req.user._id,
+        alreadyFollowing
+          ? { $pull: { following: targetUser._id } }
+          : { $addToSet: { following: targetUser._id } },
+        { new: true }
+      ),
+      User.findByIdAndUpdate(
+        targetUser._id,
+        { $inc: { followersCount: alreadyFollowing ? -1 : 1 } },
+        { new: true, select: 'followersCount' }
+      ),
+    ]);
 
-    await Promise.all([req.user.save(), targetUser.save()]);
+    const followersCount = Math.max(0, updatedTarget?.followersCount ?? 0);
 
     res.json({
       following: !alreadyFollowing,
-      followersCount: targetUser.followersCount,
-      user: req.user.toSafeObject(),
+      followersCount,
+      user: updatedMe.toSafeObject(),
     });
   } catch (err) {
     next(err);
