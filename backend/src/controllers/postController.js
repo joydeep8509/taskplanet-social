@@ -81,6 +81,7 @@ function serializePost(post, currentUser) {
       authorAvatar: c.authorAvatar,
       text: c.text,
       createdAt: c.createdAt,
+      editedAt: c.editedAt || null,
     })),
     createdAt: post.createdAt,
   };
@@ -335,6 +336,95 @@ export async function deletePost(req, res, next) {
 
     await post.deleteOne();
     res.json({ message: 'Post deleted successfully.', id: req.params.id });
+  } catch (err) {
+    next(err);
+  }
+}
+
+/**
+ * PATCH /api/posts/:id/comment/:commentId
+ * Allows the comment author to edit their own comment.
+ */
+export async function editComment(req, res, next) {
+  try {
+    const { id, commentId } = req.params;
+    const text = (req.body.text || '').trim();
+
+    if (!text) {
+      return res.status(400).json({ message: 'Comment cannot be empty.' });
+    }
+    if (text.length > 500) {
+      return res.status(400).json({ message: 'Comment cannot exceed 500 characters.' });
+    }
+
+    const post = await Post.findById(id);
+    if (!post) {
+      return res.status(404).json({ message: 'Post not found.' });
+    }
+
+    const comment = post.comments.id(commentId);
+    if (!comment) {
+      return res.status(404).json({ message: 'Comment not found.' });
+    }
+
+    if (comment.userId.toString() !== req.user._id.toString()) {
+      return res.status(403).json({ message: 'You can only edit your own comments.' });
+    }
+
+    comment.text = text;
+    comment.editedAt = new Date();
+    await post.save();
+
+    res.json({
+      comment: {
+        id: comment._id.toString(),
+        userId: comment.userId.toString(),
+        username: comment.username,
+        authorName: comment.authorName,
+        authorAvatar: comment.authorAvatar,
+        text: comment.text,
+        createdAt: comment.createdAt,
+        editedAt: comment.editedAt,
+      },
+    });
+  } catch (err) {
+    next(err);
+  }
+}
+
+/**
+ * DELETE /api/posts/:id/comment/:commentId
+ * Allows the comment author (or post author) to delete a comment.
+ */
+export async function deleteComment(req, res, next) {
+  try {
+    const { id, commentId } = req.params;
+    const post = await Post.findById(id);
+    if (!post) {
+      return res.status(404).json({ message: 'Post not found.' });
+    }
+
+    const comment = post.comments.id(commentId);
+    if (!comment) {
+      return res.status(404).json({ message: 'Comment not found.' });
+    }
+
+    const currentUserId = req.user._id.toString();
+    const isCommentOwner = comment.userId.toString() === currentUserId;
+    const isPostOwner = post.author.toString() === currentUserId;
+
+    if (!isCommentOwner && !isPostOwner) {
+      return res.status(403).json({ message: 'You can only delete your own comments.' });
+    }
+
+    comment.deleteOne();
+    post.commentsCount = post.comments.length;
+    await post.save();
+
+    res.json({
+      commentId,
+      commentsCount: post.commentsCount,
+    });
   } catch (err) {
     next(err);
   }

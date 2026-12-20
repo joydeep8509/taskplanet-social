@@ -8,6 +8,7 @@ import PostRewardStrip from './PostRewardStrip';
 import PostActions from './PostActions';
 import CommentsDrawer from './CommentsDrawer';
 import LikesModal from './LikesModal';
+import ShareModal from './ShareModal';
 import ImageLightbox from './ImageLightbox';
 
 const PostCard = memo(function PostCard({
@@ -21,6 +22,7 @@ const PostCard = memo(function PostCard({
   const [commentsOpen, setCommentsOpen] = useState(false);
   const [commentSubmitting, setCommentSubmitting] = useState(false);
   const [likesModalOpen, setLikesModalOpen] = useState(false);
+  const [shareModalOpen, setShareModalOpen] = useState(false);
   const [lightboxOpen, setLightboxOpen] = useState(false);
 
   const isOwnPost = Boolean(user && post.authorId === user.id);
@@ -28,6 +30,7 @@ const PostCard = memo(function PostCard({
   const dailyDoneCount = user?.dailyProgress?.completedInteractions ?? 0;
   const dailyMax = user?.dailyProgress?.maxInteractions ?? 15;
   const rewardEarned = Boolean(post.isLiked && post.hasCommented);
+  const shareUrl = `${window.location.origin}/#post-${post.id}`;
 
   const handleLike = useCallback(async () => {
     if (!isAuthenticated) {
@@ -83,6 +86,7 @@ const PostCard = memo(function PostCard({
         authorAvatar: user.avatar,
         text: trimmed,
         createdAt: new Date().toISOString(),
+        editedAt: null,
       };
 
       onUpdatePost({
@@ -116,6 +120,105 @@ const PostCard = memo(function PostCard({
     [isAuthenticated, onRequireAuth, post, user, onUpdatePost, syncUser, onToast]
   );
 
+  const handleEditComment = useCallback(
+    async (commentId, trimmed) => {
+      if (!isAuthenticated) {
+        onRequireAuth('login');
+        return false;
+      }
+
+      const previousPost = post;
+      const optimisticComments = post.comments.map((c) =>
+        c.id === commentId
+          ? { ...c, text: trimmed, editedAt: new Date().toISOString() }
+          : c
+      );
+
+      onUpdatePost({ ...post, comments: optimisticComments });
+
+      try {
+        const res = await postsAPI.editComment(post.id, commentId, trimmed);
+        onUpdatePost({
+          ...post,
+          comments: post.comments.map((c) => (c.id === commentId ? res.comment : c)),
+        });
+        onToast('Comment updated');
+        return true;
+      } catch (err) {
+        onUpdatePost(previousPost);
+        onToast(err.message || 'Could not update comment');
+        return false;
+      }
+    },
+    [isAuthenticated, onRequireAuth, post, onUpdatePost, onToast]
+  );
+
+  const handleDeleteComment = useCallback(
+    async (commentId) => {
+      if (!isAuthenticated) {
+        onRequireAuth('login');
+        return;
+      }
+
+      const previousPost = post;
+      const nextComments = post.comments.filter((c) => c.id !== commentId);
+      const stillCommented = nextComments.some((c) => c.userId === user.id);
+
+      onUpdatePost({
+        ...post,
+        comments: nextComments,
+        commentsCount: nextComments.length,
+        hasCommented: stillCommented,
+      });
+
+      try {
+        const res = await postsAPI.deleteComment(post.id, commentId);
+        onUpdatePost({
+          ...post,
+          comments: nextComments,
+          commentsCount: res.commentsCount,
+          hasCommented: stillCommented,
+        });
+        onToast('Comment deleted');
+      } catch (err) {
+        onUpdatePost(previousPost);
+        onToast(err.message || 'Could not delete comment');
+      }
+    },
+    [isAuthenticated, onRequireAuth, post, user, onUpdatePost, onToast]
+  );
+
+  const recordShare = useCallback(
+    async (message) => {
+      onToast(message);
+      onUpdatePost({ ...post, sharesCount: post.sharesCount + 1 });
+      try {
+        const res = await postsAPI.share(post.id);
+        onUpdatePost({ ...post, sharesCount: res.sharesCount });
+      } catch {
+        // Keep optimistic count if background counter request fails
+      }
+    },
+    [post, onUpdatePost, onToast]
+  );
+
+  const handleShare = useCallback(async () => {
+    if (navigator.share) {
+      try {
+        await navigator.share({
+          title: `${post.authorName} on TaskPlanet Social`,
+          text: post.text || `Check out this post by ${post.authorName}`,
+          url: shareUrl,
+        });
+        await recordShare('Post shared!');
+        return;
+      } catch (err) {
+        if (err.name === 'AbortError') return;
+      }
+    }
+    setShareModalOpen(true);
+  }, [post.authorName, post.text, shareUrl, recordShare]);
+
   const handleFollow = useCallback(async () => {
     if (!isAuthenticated) {
       onRequireAuth('login');
@@ -131,18 +234,6 @@ const PostCard = memo(function PostCard({
       onToast(err.message || 'Could not update follow status');
     }
   }, [isAuthenticated, onRequireAuth, post.authorId, post.authorUsername, syncUser, onToast]);
-
-  const handleShare = useCallback(async () => {
-    onUpdatePost({ ...post, sharesCount: post.sharesCount + 1 });
-    try {
-      await navigator.clipboard?.writeText(`${window.location.origin}/#post-${post.id}`);
-      const res = await postsAPI.share(post.id);
-      onUpdatePost({ ...post, sharesCount: res.sharesCount });
-      onToast('Post link copied to clipboard!');
-    } catch {
-      onToast('Post shared!');
-    }
-  }, [post, onUpdatePost, onToast]);
 
   const handleDelete = useCallback(async () => {
     try {
@@ -220,8 +311,12 @@ const PostCard = memo(function PostCard({
         <CommentsDrawer
           comments={post.comments}
           isAuthenticated={isAuthenticated}
+          currentUserId={user?.id}
+          postAuthorId={post.authorId}
           submitting={commentSubmitting}
           onSubmitComment={handleCommentSubmit}
+          onEditComment={handleEditComment}
+          onDeleteComment={handleDeleteComment}
         />
       )}
 
@@ -229,6 +324,14 @@ const PostCard = memo(function PostCard({
         isOpen={likesModalOpen}
         likedBy={post.likedBy}
         onClose={() => setLikesModalOpen(false)}
+      />
+
+      <ShareModal
+        isOpen={shareModalOpen}
+        post={post}
+        shareUrl={shareUrl}
+        onClose={() => setShareModalOpen(false)}
+        onShareConfirmed={recordShare}
       />
 
       {lightboxOpen && post.image && (

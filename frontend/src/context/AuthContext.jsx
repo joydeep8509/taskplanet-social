@@ -18,9 +18,11 @@ export function AuthProvider({ children }) {
     authAPI
       .me()
       .then((res) => setUser(res.user))
-      .catch(() => {
-        setStoredToken(null);
-        setUser(null);
+      .catch((err) => {
+        if (err.status === 401) {
+          setStoredToken(null);
+          setUser(null);
+        }
       })
       .finally(() => setAuthLoading(false));
   }, []);

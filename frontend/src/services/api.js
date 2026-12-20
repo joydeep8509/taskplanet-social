@@ -78,6 +78,10 @@ export const postsAPI = {
   toggleLike: (postId) => request(`/posts/${postId}/like`, { method: 'POST' }),
   addComment: (postId, text) =>
     request(`/posts/${postId}/comment`, { method: 'POST', body: { text } }),
+  editComment: (postId, commentId, text) =>
+    request(`/posts/${postId}/comment/${commentId}`, { method: 'PATCH', body: { text } }),
+  deleteComment: (postId, commentId) =>
+    request(`/posts/${postId}/comment/${commentId}`, { method: 'DELETE' }),
   share: (postId) => request(`/posts/${postId}/share`, { method: 'POST' }),
   remove: (postId) => request(`/posts/${postId}`, { method: 'DELETE' }),
 };

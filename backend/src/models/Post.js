@@ -55,6 +55,10 @@ const commentSubSchema = new mongoose.Schema(
       type: Date,
       default: Date.now,
     },
+    editedAt: {
+      type: Date,
+      default: null,
+    },
   },
   { _id: true }
 );
